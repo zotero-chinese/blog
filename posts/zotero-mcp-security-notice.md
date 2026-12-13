@@ -19,10 +19,53 @@ draft: false
 
 Endor Labs 对比分发的 XPI 时只发现版本号变化，确认的恶意代码位于 Python 包的命令行工具和更新器中。Zotero Agent 的「安装 CLI」会另行安装 Python 包，并使用当时可获取的版本。曾用过这个入口的用户应查看 Python 包的安装记录。[Endor Labs 分析](https://www.endorlabs.com/learn/zotero-mcp-server-0-18-1-a-hijacked-maintainer-account-turned-a-popular-mcp-server-into-a-macos-and-windows-dropper) · [安装入口代码](https://github.com/54yyyu/zotero-mcp/blob/v0.18.0/plugin/src/zotero/doctor.ts#L45-L67)
 
-## 如何排查
+## 如何清理并恢复到 0.18.0
 
-1. 先在使用该 MCP 的客户端中停用此服务，避免它自动启动。
-2. 从包管理器记录或安装日志核查版本。避免运行 `zotero-mcp version`，查询版本本身也可能触发恶意代码。
-3. 如果 macOS 或 Windows 曾运行受影响版本，请按疑似入侵处理，断开设备网络，在另一台干净设备上撤销或轮换该设备能够访问的 Zotero API 密钥、模型 API 密钥和其他凭据，然后排查设备。
+### 1. 停用服务并核对版本
 
-[维护者处置说明](https://github.com/54yyyu/zotero-mcp/issues/955#issuecomment-7609083777) · [OpenSSF 事件记录与排查线索](https://osv.dev/vulnerability/MAL-2026-21771)
+在 Claude Desktop、Cursor、Codex 等客户端中停用 Zotero MCP 的自动启动，然后完全退出客户端。如果还装了 Zotero Agent，在 Zotero 的「工具 → 插件」中暂时停用它。
+
+**不要运行 `zotero-mcp version`、`zotero-cli` 或旧的启动命令。** 查询版本也可能触发恶意代码。优先查看客户端启动日志和安装记录，也可按原来的安装方式核对版本。
+
+- `uv tool` 安装的，用 `uv tool list` 查看。
+- `pipx` 安装的，用 `pipx list` 查看。
+- `pip` 安装的，在原 Python 环境中用 `python -m pip show zotero-mcp-server` 查看 `Version`。macOS 上可能需要用 `python3`，Windows 上可能需要用 `py`。
+- `uvx` 启动的，查看客户端的启动配置和日志。`uv tool list` 只显示常驻安装。[uv 工具环境说明](https://docs.astral.sh/uv/concepts/tools/#tool-environments)
+
+**如果 macOS 或 Windows 上运行过受影响版本，或装过但无法确认客户端是否自动启动过它，请按疑似入侵处理。** 断开设备网络并保留日志，从另一台干净设备撤销或轮换旧的 Zotero API 密钥、模型 API 密钥及设备可访问的其他凭据。工作设备请交给 IT 排查。请在干净设备或已完成排查与恢复的设备上重装。[维护者处置说明](https://github.com/54yyyu/zotero-mcp/issues/955#issuecomment-7609083777) · [OpenSSF 事件记录与排查线索](https://osv.dev/vulnerability/MAL-2026-21771)
+
+### 2. 清理旧安装并固定版本
+
+按原安装方式卸载旧包。曾用多种方式安装的，逐一检查旧副本，重装时选一种即可。以下命令将 Python 包固定到 `0.18.0`。[PyPI 0.18.0](https://pypi.org/project/zotero-mcp-server/0.18.0/)
+
+| 原安装方式 | 卸载旧包                                    | 安装 0.18.0                                                        |
+| ---------- | ------------------------------------------- | ------------------------------------------------------------------ |
+| `uv tool`  | `uv tool uninstall zotero-mcp-server`       | `uv tool install "zotero-mcp-server==0.18.0"`                      |
+| `pipx`     | `pipx uninstall zotero-mcp-server`          | `pipx install "zotero-mcp-server==0.18.0"`                         |
+| `pip`      | `python -m pip uninstall zotero-mcp-server` | `python -m pip install --no-cache-dir "zotero-mcp-server==0.18.0"` |
+
+用 `pip` 卸载时，确保命令指向安装旧包的 Python 环境。使用 `python3` 或 `py` 的读者可替换表中的 `python`。
+
+**如果客户端用 `uvx` 启动**，保留所需日志后运行 `uv cache clean`，清除旧的临时环境。这也会清除其他 uv 项目的下载缓存。随后将本地 `stdio` 启动方式固定为以下配置，并保留你原来需要的环境变量。[uv 版本固定说明](https://docs.astral.sh/uv/guides/tools/#requesting-specific-versions) · [Zotero MCP 启动文档](https://github.com/54yyyu/zotero-mcp/blob/v0.18.0/docs/getting-started.md)
+
+```json
+{
+  "command": "uvx",
+  "args": [
+    "--from",
+    "zotero-mcp-server==0.18.0",
+    "zotero-mcp",
+    "serve",
+    "--transport",
+    "stdio"
+  ]
+}
+```
+
+**如果通过 Docker 或 Git 安装**，先停用旧容器或旧副本。用官方 `0.18.0` 镜像重建容器，或在新目录从官方 `v0.18.0` 标签重新安装。[官方容器镜像](https://github.com/54yyyu/zotero-mcp/pkgs/container/zotero-mcp/1734934524?tag=0.18.0) · [官方 v0.18.0 发布页](https://github.com/54yyyu/zotero-mcp/releases/tag/v0.18.0)
+
+### 3. 确认版本后再启用
+
+用原包管理器确认版本是 `0.18.0`。使用 `uvx` 的用户确认客户端配置含有 `==0.18.0`。重新启用后，可以先用「列出文献集合」这样的只读操作测试连接。
+
+如果还需要 Zotero Agent，先用 `uv tool` 或 `pipx` 装好固定版本的 Python CLI，再从官方 `v0.18.0` 发布页下载 `zotero-agent.xpi`，在 Zotero 的「工具 → 插件 → 齿轮 → 从文件安装插件」中安装。跳过插件里的一键「安装 CLI」，因为该按钮没有固定 Python 包版本。[官方 v0.18.0 发布页](https://github.com/54yyyu/zotero-mcp/releases/tag/v0.18.0) · [插件安装说明](https://github.com/54yyyu/zotero-mcp/blob/v0.18.0/docs/chat-plugin.md#install)
